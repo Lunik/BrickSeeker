@@ -281,8 +281,9 @@ struct StatisticsView: View {
                     .interpolationMethod(.monotone)
 
                     // Greyed rather than dropped: the reading is genuine, it's the *coverage* that
-                    // was thin (prices expire after 7 days — see `recordCollectionValueSnapshot`),
-                    // so the point under-states the collection and shouldn't read like the others.
+                    // was thin (not every set had a price yet when this was captured — see
+                    // `recordCollectionValueSnapshot`), so the point under-states the collection
+                    // and shouldn't read like the others.
                     PointMark(
                         x: .value("Date", point.date),
                         y: .value("Valeur", point.valueEUR)

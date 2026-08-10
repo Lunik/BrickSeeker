@@ -42,6 +42,10 @@ struct ScanPriceEntryView: View {
     let setName: String
     let referencePriceEUR: Double?
     let referenceCurrency: String
+    /// When `referencePriceEUR` (the lego.com price) was fetched (#244) — passed through to the
+    /// verdict so its comparison row can say how old the retail reference is, same as the
+    /// marketplace quotes already do via their own `fetchedAt`.
+    var referenceFetchedAt: Date? = nil
     let quotes: [PriceQuote]
     @Binding var priceText: String
     var purpose: Purpose = .scanSeen
@@ -109,6 +113,7 @@ struct ScanPriceEntryView: View {
             priceSeen: priceForVerdict,
             storeAmount: referencePriceEUR,
             storeCurrency: referenceCurrency,
+            storeFetchedAt: referenceFetchedAt,
             quotes: quotes,
             currency: referenceCurrency
         )
@@ -172,14 +177,25 @@ struct ScanPriceEntryView: View {
                         Text("\(verdictResult.verdict.emoji) \(verdictResult.verdict.label)")
                             .font(.headline)
                         ForEach(verdictResult.comparisons) { comparison in
-                            HStack {
-                                Text(comparison.label)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(comparison.percent > 0 ? "+" : "")\(comparison.percent)%")
-                                    .foregroundStyle(comparison.percent < 0 ? .green : Color.brickDanger)
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack {
+                                    Text(comparison.label)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text("\(comparison.percent > 0 ? "+" : "")\(comparison.percent)%")
+                                        .foregroundStyle(comparison.percent < 0 ? .green : Color.brickDanger)
+                                }
+                                .font(.subheadline)
+                                // A cached reference no longer disappears once it's old (#244) —
+                                // comparing a shelf price to a several-months-old cote weakens the
+                                // verdict, so its age always shows here rather than only past a
+                                // threshold, unlike the Price card's rows.
+                                if let fetchedAt = comparison.fetchedAt {
+                                    Text(PriceAge.caption(for: fetchedAt))
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
-                            .font(.subheadline)
                         }
                     } header: {
                         Text("Verdict")

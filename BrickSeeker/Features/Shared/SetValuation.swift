@@ -38,16 +38,29 @@ struct SetValuation: Equatable {
     /// `(current − basis) / basis × 100`. `nil` exactly when there is no current value or no
     /// reference to compare it to; the UI shows "—" and the caption says which piece is missing.
     let growthPercent: Double?
+    /// When the quote behind `currentValueEUR` was fetched (#244) — `nil` when there's no current
+    /// value, or the winning source couldn't be matched back (see `SetValuationCalculator.make`).
+    /// Cached prices no longer expire, so this is the only thing telling the user whether "valeur
+    /// estimée" reflects this morning's cote or one from six months ago.
+    let asOf: Date?
 
     static let empty = SetValuation(
         currentValueEUR: nil,
         basisEUR: nil,
         basis: .unknown,
         valuedCondition: nil,
-        growthPercent: nil
+        growthPercent: nil,
+        asOf: nil
     )
 
     var hasValue: Bool { currentValueEUR != nil }
+
+    /// Same threshold as `CachedSetPrice.isStale`/`PriceQuote.isStale`, applied to the quote this
+    /// valuation actually rests on.
+    var isStale: Bool {
+        guard let asOf else { return false }
+        return Date().timeIntervalSince(asOf) > CachedSetPrice.staleAfter
+    }
 }
 
 enum SetValuationCalculator {
@@ -74,12 +87,16 @@ enum SetValuationCalculator {
     /// - Parameters:
     ///   - setNum: used only to tell a minifig from a set (`String.isMinifig`).
     ///   - storePriceEUR: lego.com retail (`CachedSet.storePriceEUR`); always `nil` for a minifig.
+    ///   - storePriceFetchedAt: when `storePriceEUR` was fetched, for `asOf` when the retail price
+    ///     ends up being the winning source. `nil` is fine — it just leaves `asOf` unset in that case.
     ///   - paidPriceEUR: what the user paid, when known (`SetPurchaseRecord`).
     ///   - condition: the owning list's condition; `nil` for a set that isn't in the collection.
-    ///   - quotes: non-expired cached quotes for this item (`LocalRepository.cachedPrices`).
+    ///   - quotes: cached quotes for this item (`LocalRepository.cachedPrices`) — kept regardless of
+    ///     age since #244; a stale one can still win, which is exactly why `asOf` exists.
     static func make(
         setNum: String,
         storePriceEUR: Double?,
+        storePriceFetchedAt: Date? = nil,
         paidPriceEUR: Double?,
         condition: ListCondition?,
         quotes: [PriceQuote]
@@ -125,12 +142,30 @@ enum SetValuationCalculator {
             growthPercent = nil
         }
 
+        // Recovers which quote actually produced `currentValue` by matching the resolved amount
+        // back to its source, rather than re-deriving the winning branch here — the same idiom
+        // `ScanPriceEntryView.discountReference` already uses, and for the same reason: a second
+        // decision tree is how the label and the number drift apart. Amount-matching also sidesteps
+        // `valuedCondition` not always reflecting a minifig's cross-fallback (see its own doc) —
+        // this doesn't care which condition won, only which quote did.
+        let asOf: Date?
+        if let currentValue {
+            if let storePriceEUR, storePriceEUR == currentValue {
+                asOf = storePriceFetchedAt
+            } else {
+                asOf = quotes.first(where: { ($0.amount as NSDecimalNumber).doubleValue == currentValue })?.fetchedAt
+            }
+        } else {
+            asOf = nil
+        }
+
         return SetValuation(
             currentValueEUR: currentValue,
             basisEUR: basisEUR,
             basis: basis,
             valuedCondition: valuedCondition,
-            growthPercent: growthPercent
+            growthPercent: growthPercent,
+            asOf: asOf
         )
     }
 }

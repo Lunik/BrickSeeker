@@ -119,10 +119,10 @@ final class SetDetailViewModel {
     /// Auto-refresh scraped prices only when every source already has a cached quote and the
     /// oldest one is younger than `staleAfter` — mirrors `loadStorePriceIfNeeded`'s time-based
     /// check instead of only refreshing when the cache is completely empty, which let a source
-    /// that went "Indisponible" show its last known price for up to 7 days (the hard cache TTL).
-    /// A missing source is never treated as a fresh cache hit — "Indisponible" is always
-    /// re-checked live rather than trusted from cache, since it's the state most likely to
-    /// have changed.
+    /// that went "Indisponible" show its last known price indefinitely (#244: nothing else evicts
+    /// an old quote any more). A missing source is never treated as a fresh cache hit —
+    /// "Indisponible" is always re-checked live rather than trusted from cache, since it's the
+    /// state most likely to have changed.
     ///
     /// A minifig only ever has BrickLink quotes (`PriceRepository.fetchPrices` skips the retail
     /// scrapes for it, issue #175) — expecting the full `PriceSource.allCases` set would make

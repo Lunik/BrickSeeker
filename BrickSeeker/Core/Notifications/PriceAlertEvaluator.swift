@@ -15,21 +15,36 @@ enum PriceAlertEvaluator {
     /// would otherwise re-cross (and re-notify) on every refresh.
     static let minimumNotificationInterval: TimeInterval = 12 * 60 * 60
 
+    /// How fresh a cached price must be to be trusted for a crossing check (#244's own
+    /// verification requirement: an alert must never fire off a stale cached price). Cached prices
+    /// are kept indefinitely now — nothing evicts an old one from `cachedPrices` any more — so
+    /// without this, a set whose Amazon/Cdiscount quote hasn't been touched in months could still
+    /// feed `resolveNewPrice` here and "notify" a drop that isn't real. Matches
+    /// `SetDetailViewModel`'s own `staleAfter` default, the app's one existing "fresh enough to
+    /// trust" constant, rather than inventing a second number.
+    static let maxQuoteAgeForAlerts: TimeInterval = 24 * 60 * 60
+
     /// Evaluates both of a set's alerts (neuf and occasion are independent) against the currently
-    /// cached prices. Safe to call for a set with no alert — it's a single indexed fetch that
-    /// returns nothing.
+    /// cached prices, filtered down to genuinely fresh ones first. Safe to call for a set with no
+    /// alert — it's a single indexed fetch that returns nothing.
     static func evaluate(setNum: String, in modelContext: ModelContext) {
         let repository = LocalRepository(modelContext: modelContext)
         let alerts = repository.priceAlerts(setNum: setNum).filter(\.isEnabled)
         guard !alerts.isEmpty else { return }
 
         let cached = repository.cachedSet(setNum: setNum)
-        let quotes = repository.cachedPrices(setNum: setNum)
+        let storePriceEUR = isFreshEnoughForAlerts(cached?.storePriceFetchedAt) ? cached?.storePriceEUR : nil
+        let quotes = repository.cachedPrices(setNum: setNum).filter { isFreshEnoughForAlerts($0.fetchedAt) }
 
         for alert in alerts {
-            evaluate(alert, storePriceEUR: cached?.storePriceEUR, quotes: quotes)
+            evaluate(alert, storePriceEUR: storePriceEUR, quotes: quotes)
         }
         try? modelContext.save()
+    }
+
+    private static func isFreshEnoughForAlerts(_ fetchedAt: Date?) -> Bool {
+        guard let fetchedAt else { return false }
+        return Date().timeIntervalSince(fetchedAt) < maxQuoteAgeForAlerts
     }
 
     /// The price this alert watches, resolved through the app's **existing** chains — never a new
