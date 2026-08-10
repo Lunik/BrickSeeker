@@ -79,9 +79,10 @@ struct CollectionStats {
 @MainActor
 final class StatisticsViewModel {
     var stats: CollectionStats = .empty
-    /// Monthly collection-value readings, oldest first (#216) — the "Valeur de la collection"
-    /// chart's series. Refreshed by `load()` only: a snapshot is at most one row per month, so
-    /// there's nothing for the per-`done` `recomputeStats()` to keep up with.
+    /// Daily collection-value readings, oldest first (#216) — the raw series `StatisticsView`
+    /// buckets into the "Valeur de la collection" chart's points. Refreshed by `load()` only: a
+    /// snapshot is at most one row per day, so there's nothing for the per-`done` `recomputeStats()`
+    /// to keep up with.
     var valueSnapshots: [CollectionValueSnapshot] = []
 
     private var ownedSets: [CachedSet] = []
@@ -108,15 +109,15 @@ final class StatisticsViewModel {
         Task { await themeNameStore.refreshIfNeeded() }
     }
 
-    /// "Opening Statistiques records this month's value" (#216). Deliberately hooked here rather
-    /// than behind a new trigger: it needs no extra fetch (the figures were just computed) and it
-    /// keeps working for a user who never runs a price batch.
+    /// "Opening Statistiques records today's value" (#216). Deliberately hooked here rather than
+    /// behind a new trigger: it needs no extra fetch (the figures were just computed) and it keeps
+    /// working for a user who never runs a price batch.
     ///
     /// Passes `stats` straight through instead of going via `CollectionValueSnapshotRecorder`, which
     /// would re-derive the same totals from the repository — the recorded value is then, by
     /// construction, the one on screen. The repository method owns the idempotence and the coverage
-    /// guard that stops an expired-cache reading from overwriting a good month, so calling it on
-    /// every `load()` (appear, sheet dismissal, post-sync) is safe.
+    /// guard that stops an expired-cache reading from overwriting a good day, so calling it on every
+    /// `load()` (appear, sheet dismissal, post-sync) is safe.
     private func recordValueSnapshot() {
         localRepository.recordCollectionValueSnapshot(
             totalValueEUR: stats.totalValueEUR,

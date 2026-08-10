@@ -263,27 +263,31 @@ final class PriceHistoryEntry {
     }
 }
 
-/// One month's reading of what the whole collection is worth (#216) — the local equivalent of
-/// BrickEconomy's `periods`, and the series behind the "Valeur de la collection" chart in
-/// Statistiques. One row per calendar month, at most 48 of them (four years, ~48 rows — the purge
-/// in `LocalRepository.recordCollectionValueSnapshot` keeps it there).
+/// One day's reading of what the whole collection is worth (#216) — the local
+/// equivalent of BrickEconomy's `periods`, and the series behind the "Valeur de la collection" chart
+/// in Statistiques, which adaptively buckets these rows into daily/weekly/monthly points depending
+/// on how old they are (see `StatisticsView.valuePoints`). One row per calendar day, at most 1460 of
+/// them (four years, ~1460 rows — the purge in `LocalRepository.recordCollectionValueSnapshot` keeps
+/// it there).
 ///
-/// **Not** a cache, and never cleared by `clearAll()`: unlike a price quote, a past month cannot be
+/// **Not** a cache, and never cleared by `clearAll()`: unlike a price quote, a past day cannot be
 /// re-fetched from anywhere. Same doctrine that already keeps `PriceHistoryEntry`/`ScanEvent` out of
 /// it — "vider le cache" purges what can be rebuilt, not history that can't.
 ///
 /// `pricedSetsCount` is stored, not derived, because it is what makes the row trustworthy:
 /// `CachedSetPrice` expires after 7 days, so a collection left alone for a week values itself at
-/// nearly nothing. The writer refuses to overwrite a month with a worse-covered reading (and refuses
-/// to write at all at zero coverage), and the chart greys the months whose coverage was thin.
+/// nearly nothing. The writer refuses to overwrite a day with a worse-covered reading (and refuses
+/// to write at all at zero coverage), and the chart greys the points whose coverage was thin.
 @Model
 final class CollectionValueSnapshot {
-    /// `"2026-07"` — always built via `Self.monthKey(for:)`. Zero-padded so plain lexicographic
-    /// ordering is also chronological ordering, which is what the fetch sort and the 48-month purge
-    /// rely on.
-    var monthKey: String
-    /// When this row was last written — within the month, the reading can be refreshed several
-    /// times (see the coverage rule above), and this says which attempt won.
+    /// `"2026-07-23"` — always built via `Self.dayKey(for:)`. Zero-padded so plain lexicographic
+    /// ordering is also chronological ordering, which is what the fetch sort and the 1460-day purge
+    /// rely on. `originalName` keeps this the same underlying column as the month-granularity `"2026-
+    /// 07"` rows written when this was month-granularity — `date(calendar:)` below still parses those.
+    @Attribute(originalName: "monthKey")
+    var dayKey: String
+    /// When this row was last written — within the day, the reading can be refreshed several times
+    /// (see the coverage rule above), and this says which attempt won.
     var capturedAt: Date
     var totalValueEUR: Double
     /// Distinct owned sets at capture time. Its `unitsCount` sibling is Σ `quantity`, the unit
@@ -296,14 +300,14 @@ final class CollectionValueSnapshot {
     var pricedSetsCount: Int
 
     init(
-        monthKey: String,
+        dayKey: String,
         capturedAt: Date = Date(),
         totalValueEUR: Double,
         setsCount: Int,
         unitsCount: Int,
         pricedSetsCount: Int
     ) {
-        self.monthKey = monthKey
+        self.dayKey = dayKey
         self.capturedAt = capturedAt
         self.totalValueEUR = totalValueEUR
         self.setsCount = setsCount
@@ -311,21 +315,30 @@ final class CollectionValueSnapshot {
         self.pricedSetsCount = pricedSetsCount
     }
 
-    /// `"YYYY-MM"` built from date components rather than a `DateFormatter` — a formatter would
+    /// `"YYYY-MM-DD"` built from date components rather than a `DateFormatter` — a formatter would
     /// render this key in the user's calendar/numbering system (Buddhist year, Arabic-Indic digits),
     /// and the stored key has to stay a stable, comparable ASCII string.
-    static func monthKey(for date: Date, calendar: Calendar = .current) -> String {
-        let components = calendar.dateComponents([.year, .month], from: date)
-        return String(format: "%04d-%02d", components.year ?? 0, components.month ?? 0)
+    static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 0, components.day ?? 0)
     }
 
-    /// First instant of this row's month, for plotting on a `Date` axis. `nil` for a key that
-    /// doesn't parse — no such row is written by this app, but the chart shouldn't invent a date
+    /// This row's instant on a `Date` axis: the exact day for a `"YYYY-MM-DD"` key, or the 1st of
+    /// the month for a legacy `"YYYY-MM"` key still sitting in the store. `nil` for a key that
+    /// parses as neither — no such row is written by this app, but the chart shouldn't invent a date
     /// for one that somehow exists.
-    func monthStart(calendar: Calendar = .current) -> Date? {
-        let parts = monthKey.split(separator: "-")
-        guard parts.count == 2, let year = Int(parts[0]), let month = Int(parts[1]) else { return nil }
-        return calendar.date(from: DateComponents(year: year, month: month, day: 1))
+    func date(calendar: Calendar = .current) -> Date? {
+        let parts = dayKey.split(separator: "-")
+        switch parts.count {
+        case 2:
+            guard let year = Int(parts[0]), let month = Int(parts[1]) else { return nil }
+            return calendar.date(from: DateComponents(year: year, month: month, day: 1))
+        case 3:
+            guard let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
+            return calendar.date(from: DateComponents(year: year, month: month, day: day))
+        default:
+            return nil
+        }
     }
 
     /// Share of the collection that carried a price when this reading was taken — `0...1`.
@@ -335,7 +348,7 @@ final class CollectionValueSnapshot {
         return Double(pricedSetsCount) / Double(setsCount)
     }
 
-    /// Below this, a month is drawn greyed: the reading is real (it was the best coverage that month
+    /// Below this, a point is drawn greyed: the reading is real (it was the best coverage that day
     /// achieved) but it under-states the collection, and a chart that plotted it like any other point
     /// would show a crash that never happened.
     static let reliableCoverage = 0.8
