@@ -81,6 +81,7 @@ struct CollectionView: View {
         return resolveCollectionPrice(
             storePriceEUR: cached.storePriceEUR,
             condition: condition,
+            availability: cached.storeAvailabilityStatus,
             quotes: pricesBySetNum[cached.setNum] ?? []
         )
     }
@@ -93,6 +94,7 @@ struct CollectionView: View {
         return resolveCollectionPriceCondition(
             storePriceEUR: cached.storePriceEUR,
             condition: condition,
+            availability: cached.storeAvailabilityStatus,
             quotes: pricesBySetNum[cached.setNum] ?? []
         )?.displayName
     }

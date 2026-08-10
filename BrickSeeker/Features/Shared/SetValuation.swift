@@ -89,6 +89,12 @@ enum SetValuationCalculator {
     ///   - storePriceEUR: lego.com retail (`CachedSet.storePriceEUR`); always `nil` for a minifig.
     ///   - storePriceFetchedAt: when `storePriceEUR` was fetched, for `asOf` when the retail price
     ///     ends up being the winning source. `nil` is fine — it just leaves `asOf` unset in that case.
+    ///   - availability: `CachedSet.storeAvailabilityStatus` — gates `storePriceEUR` out of
+    ///     `currentValue` for a `.retired` set (issue #243), since lego.com keeps showing a residual
+    ///     price for sets it no longer sells (see AGENTS.md). Never affects `basisEUR`/`basis`: the
+    ///     retail price stays the growth reference regardless, which is the whole point of the
+    ///     percentage — measuring the market's move away from the catalogue price. Ignored for a
+    ///     minifig, which has no retail price to gate in the first place (#175).
     ///   - paidPriceEUR: what the user paid, when known (`SetPurchaseRecord`).
     ///   - condition: the owning list's condition; `nil` for a set that isn't in the collection.
     ///   - quotes: cached quotes for this item (`LocalRepository.cachedPrices`) — kept regardless of
@@ -97,6 +103,7 @@ enum SetValuationCalculator {
         setNum: String,
         storePriceEUR: Double?,
         storePriceFetchedAt: Date? = nil,
+        availability: StoreAvailabilityStatus = .unknown,
         paidPriceEUR: Double?,
         condition: ListCondition?,
         quotes: [PriceQuote]
@@ -112,11 +119,13 @@ enum SetValuationCalculator {
             currentValue = resolveCollectionPrice(
                 storePriceEUR: storePriceEUR,
                 condition: condition,
+                availability: availability,
                 quotes: quotes
             )
             valuedCondition = resolveCollectionPriceCondition(
                 storePriceEUR: storePriceEUR,
                 condition: condition,
+                availability: availability,
                 quotes: quotes
             )
         }

@@ -78,7 +78,9 @@ struct ScanPriceEntryView: View {
         // Source names match the row labels in `SetDetailView`'s Prix card, so the user can see
         // exactly which line the percentage was taken off.
         if let referencePriceEUR { return (referencePriceEUR, "lego.com (officiel)") }
-        guard let amount = resolveNewPrice(storePriceEUR: nil, quotes: quotes) else { return nil }
+        // `storePriceEUR: nil` here means the retail branch never triggers, so `availability`
+        // is a no-op — passed as `.unknown` rather than threading a real status through.
+        guard let amount = resolveNewPrice(storePriceEUR: nil, availability: .unknown, quotes: quotes) else { return nil }
         let source = quotes.first { ($0.amount as NSDecimalNumber).doubleValue == amount }?.source
         return (amount, source?.displayName ?? "prix connu")
     }

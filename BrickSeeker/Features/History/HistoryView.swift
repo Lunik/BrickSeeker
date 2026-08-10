@@ -74,7 +74,11 @@ struct HistoryView: View {
     }
 
     private func resolvedPrice(for cached: CachedSet) -> Double? {
-        resolveNewPrice(storePriceEUR: cached.storePriceEUR, quotes: pricesBySetNum[cached.setNum] ?? [])
+        resolveNewPrice(
+            storePriceEUR: cached.storePriceEUR,
+            availability: cached.storeAvailabilityStatus,
+            quotes: pricesBySetNum[cached.setNum] ?? []
+        )
     }
 
     /// Reuses `CollectionPriceUpdater.shared`, same as `CollectionView`'s bulk refresh (#141) —

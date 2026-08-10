@@ -400,6 +400,7 @@ struct SetDetailView: View {
                 setName: viewModel.legoSet.name,
                 setImgUrl: viewModel.legoSet.setImgUrl,
                 storePriceEUR: viewModel.storePrice?.amount,
+                availability: viewModel.storePrice?.status ?? .unknown,
                 quotes: viewModel.priceQuotes
             )
         }
@@ -508,10 +509,16 @@ struct SetDetailView: View {
         let storePriceFetchedAt = viewModel.storePrice?.amount != nil
             ? viewModel.storePriceFetchedAt
             : cachedSet?.storePriceFetchedAt
+        // Same live-view-model-else-cached-row precedence as `storePriceEUR` above, so the
+        // availability gate (#243) never disagrees with the price it's gating.
+        let availability = viewModel.storePrice?.amount != nil
+            ? (viewModel.storePrice?.status ?? .unknown)
+            : (cachedSet?.storeAvailabilityStatus ?? .unknown)
         valuation = SetValuationCalculator.make(
             setNum: setNum,
             storePriceEUR: storePriceEUR,
             storePriceFetchedAt: storePriceFetchedAt,
+            availability: availability,
             paidPriceEUR: paidPriceEUR,
             condition: listCondition,
             quotes: viewModel.priceQuotes
@@ -1058,9 +1065,13 @@ struct SetDetailView: View {
             let repository = LocalRepository(modelContext: modelContext)
             var prices: [String: Double] = [:]
             for entry in results {
-                let storePriceEUR = repository.cachedSet(setNum: entry.setNum)?.storePriceEUR
+                let cached = repository.cachedSet(setNum: entry.setNum)
                 let quotes = repository.cachedPrices(setNum: entry.setNum)
-                prices[entry.setNum] = resolveNewPrice(storePriceEUR: storePriceEUR, quotes: quotes)
+                prices[entry.setNum] = resolveNewPrice(
+                    storePriceEUR: cached?.storePriceEUR,
+                    availability: cached?.storeAvailabilityStatus ?? .unknown,
+                    quotes: quotes
+                )
             }
             priceBySetNumInMinifigGallery = prices
         } catch {
@@ -1347,9 +1358,13 @@ struct SetDetailView: View {
             let repository = LocalRepository(modelContext: modelContext)
             var prices: [String: Double] = [:]
             for entry in results {
-                let storePriceEUR = repository.cachedSet(setNum: entry.setNum)?.storePriceEUR
+                let cached = repository.cachedSet(setNum: entry.setNum)
                 let quotes = repository.cachedPrices(setNum: entry.setNum)
-                prices[entry.setNum] = resolveNewPrice(storePriceEUR: storePriceEUR, quotes: quotes)
+                prices[entry.setNum] = resolveNewPrice(
+                    storePriceEUR: cached?.storePriceEUR,
+                    availability: cached?.storeAvailabilityStatus ?? .unknown,
+                    quotes: quotes
+                )
             }
             priceBySetNumInSimilarSetsGallery = prices
         } catch {

@@ -38,6 +38,7 @@ enum CollectionValueSnapshotRecorder {
             guard let price = resolveCollectionPrice(
                 storePriceEUR: set.storePriceEUR,
                 condition: condition,
+                availability: set.storeAvailabilityStatus,
                 quotes: quotesBySetNum[set.setNum] ?? []
             ) else { continue }
             pricedSetsCount += 1

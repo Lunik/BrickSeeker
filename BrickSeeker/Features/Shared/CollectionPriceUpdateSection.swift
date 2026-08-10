@@ -121,6 +121,7 @@ struct CollectionPriceUpdateSection: View {
             return resolveCollectionPrice(
                 storePriceEUR: set.storePriceEUR,
                 condition: condition,
+                availability: set.storeAvailabilityStatus,
                 quotes: quotesBySetNum[set.setNum] ?? []
             ) == nil
         }
