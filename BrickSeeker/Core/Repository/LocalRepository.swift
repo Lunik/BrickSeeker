@@ -510,7 +510,7 @@ final class LocalRepository {
     /// price is typed by hand and cannot be re-fetched from anywhere. `PriceAlert` (#229) is kept
     /// for exactly the same reason — a threshold is hand-typed and unrecoverable — which is also
     /// why it lives in its own model rather than as a `CachedSet` column. `CollectionValueSnapshot`
-    /// (#216) is kept on the `PriceHistoryEntry` reasoning taken to its limit: a past month's value
+    /// (#216) is kept on the `PriceHistoryEntry` reasoning taken to its limit: a past day's value
     /// isn't merely expensive to re-fetch, it is *unobtainable* — no source can tell us today what
     /// the collection was worth last March.
     func clearAll() {
@@ -663,22 +663,23 @@ final class LocalRepository {
         }
     }
 
-    // MARK: - Collection value history (issue #216)
+    // MARK: - Collection value history (issue #216, day granularity #244)
 
-    /// Records what the whole collection is worth this month — one `CollectionValueSnapshot` per
-    /// calendar month, updated in place while the month is current. Built on the same fetch-most-
-    /// recent-then-update-or-insert shape as `recordPriceHistory` above rather than an
-    /// `@Attribute(.unique)` on `monthKey`: SwiftData's behaviour on a uniqueness conflict is
+    /// Records what the whole collection is worth today — one `CollectionValueSnapshot` per
+    /// calendar day, updated in place while the day is current. `StatisticsView` then buckets these
+    /// day rows into daily/weekly/monthly chart points depending on how old they are. Built on the
+    /// same fetch-most-recent-then-update-or-insert shape as `recordPriceHistory` above rather than
+    /// an `@Attribute(.unique)` on `dayKey`: SwiftData's behaviour on a uniqueness conflict is
     /// subtler than this pattern, which is already proven here.
     ///
     /// Idempotent by design, because both callers fire freely — opening Statistiques and finishing a
     /// price batch — and neither knows what the other already wrote today.
     ///
     /// **The coverage guard is the load-bearing part.** `CachedSetPrice.isExpired` is 7 days, so a
-    /// collection nobody has refreshed for a week resolves to a near-zero total; overwriting the
-    /// current month with that would destroy a good reading and put a fictional crash in the chart.
-    /// So: nothing is written at zero coverage, and an existing row for the current month is only
-    /// replaced by a reading that priced **at least as many** sets as it did.
+    /// collection nobody has refreshed for a week resolves to a near-zero total; overwriting today's
+    /// row with that would destroy a good reading and put a fictional crash in the chart. So:
+    /// nothing is written at zero coverage, and an existing row for today is only replaced by a
+    /// reading that priced **at least as many** sets as it did.
     func recordCollectionValueSnapshot(
         totalValueEUR: Double,
         setsCount: Int,
@@ -688,15 +689,15 @@ final class LocalRepository {
     ) {
         guard pricedSetsCount > 0 else { return }
 
-        let monthKey = CollectionValueSnapshot.monthKey(for: now)
-        // Only the newest row can be this month's — sort + fetchLimit 1 instead of loading all 48.
+        let dayKey = CollectionValueSnapshot.dayKey(for: now)
+        // Only the newest row can be today's — sort + fetchLimit 1 instead of loading all 1460.
         var latestDescriptor = FetchDescriptor<CollectionValueSnapshot>(
-            sortBy: [SortDescriptor(\.monthKey, order: .reverse)]
+            sortBy: [SortDescriptor(\.dayKey, order: .reverse)]
         )
         latestDescriptor.fetchLimit = 1
         let latest = (try? modelContext.fetch(latestDescriptor))?.first
 
-        if let latest, latest.monthKey == monthKey {
+        if let latest, latest.dayKey == dayKey {
             guard pricedSetsCount >= latest.pricedSetsCount else { return }
             latest.capturedAt = now
             latest.totalValueEUR = totalValueEUR
@@ -705,7 +706,7 @@ final class LocalRepository {
             latest.pricedSetsCount = pricedSetsCount
         } else {
             modelContext.insert(CollectionValueSnapshot(
-                monthKey: monthKey,
+                dayKey: dayKey,
                 capturedAt: now,
                 totalValueEUR: totalValueEUR,
                 setsCount: setsCount,
@@ -718,24 +719,24 @@ final class LocalRepository {
         try? modelContext.save()
     }
 
-    /// Keeps the newest 48 months, matching the depth BrickEconomy's `periods` exposes. Only ever
-    /// runs right after an insert (an in-place update can't grow the table), and the table is ~48
-    /// rows, so the full fetch here is deliberate — a predicate on a computed cutoff key would buy
-    /// nothing.
+    /// Keeps the newest 1460 days (four years), matching the depth BrickEconomy's `periods` used to
+    /// expose in month form. Only ever runs right after an insert (an in-place update can't grow the
+    /// table), and the table stays in the low thousands of small rows at most, so the full fetch
+    /// here is deliberate — a predicate on a computed cutoff key would buy nothing.
     private func purgeCollectionValueSnapshotsBeyondRetention() {
         let all = (try? modelContext.fetch(
-            FetchDescriptor<CollectionValueSnapshot>(sortBy: [SortDescriptor(\.monthKey, order: .reverse)])
+            FetchDescriptor<CollectionValueSnapshot>(sortBy: [SortDescriptor(\.dayKey, order: .reverse)])
         )) ?? []
-        for snapshot in all.dropFirst(48) {
+        for snapshot in all.dropFirst(1460) {
             modelContext.delete(snapshot)
         }
     }
 
-    /// The collection's monthly value readings, oldest first — the series behind the
-    /// "Valeur de la collection" chart.
+    /// The collection's daily value readings, oldest first — the raw series `StatisticsView` buckets
+    /// into the "Valeur de la collection" chart's daily/weekly/monthly points.
     func collectionValueSnapshots() -> [CollectionValueSnapshot] {
         (try? modelContext.fetch(
-            FetchDescriptor<CollectionValueSnapshot>(sortBy: [SortDescriptor(\.monthKey, order: .forward)])
+            FetchDescriptor<CollectionValueSnapshot>(sortBy: [SortDescriptor(\.dayKey, order: .forward)])
         )) ?? []
     }
 

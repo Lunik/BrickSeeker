@@ -257,10 +257,14 @@ struct StatisticsView: View {
         }
     }
 
-    /// The monthly value series (#216) — one point per month the app took a reading, written by
-    /// `StatisticsViewModel.load()` and by every completed price batch.
+    /// The adaptive value series (#216, adaptive granularity #244) — the day rows recorded by
+    /// `StatisticsViewModel.load()` and by every completed price batch, downsampled by `valuePoints`
+    /// into one point per day for the last 14 days, one per week from 14 to 90 days ago, and one per
+    /// month beyond that. A day/week/month bucket is re-evaluated relative to "now" on every render,
+    /// so a given row silently coarsens as it ages out of the daily/weekly window — no migration or
+    /// separate storage granularity needed.
     ///
-    /// Hidden below two points on purpose: a single dot is not an evolution, and the first month a
+    /// Hidden below two points on purpose: a single dot is not an evolution, and the first day a
     /// user opens this screen would otherwise show an empty-looking chart with one mark in it.
     @ViewBuilder
     private func valueHistorySection(_ viewModel: StatisticsViewModel) -> some View {
@@ -270,7 +274,7 @@ struct StatisticsView: View {
                 Text("Valeur de la collection").font(.headline)
                 Chart(points) { point in
                     LineMark(
-                        x: .value("Mois", point.date),
+                        x: .value("Date", point.date),
                         y: .value("Valeur", point.valueEUR)
                     )
                     .foregroundStyle(Color.accentColor)
@@ -280,7 +284,7 @@ struct StatisticsView: View {
                     // was thin (prices expire after 7 days — see `recordCollectionValueSnapshot`),
                     // so the point under-states the collection and shouldn't read like the others.
                     PointMark(
-                        x: .value("Mois", point.date),
+                        x: .value("Date", point.date),
                         y: .value("Valeur", point.valueEUR)
                     )
                     .foregroundStyle(point.isReliable ? Color.accentColor : Color.secondary)
@@ -291,7 +295,7 @@ struct StatisticsView: View {
                         AxisTick()
                         AxisValueLabel {
                             if let date = value.as(Date.self) {
-                                Text(date.formatted(Self.monthAxisStyle)).font(.caption2)
+                                Text(date.formatted(Self.axisDateStyle)).font(.caption2)
                             }
                         }
                     }
@@ -317,12 +321,12 @@ struct StatisticsView: View {
                 .accessibilityLabel("Évolution de la valeur de la collection")
                 .accessibilityValue(
                     points.map { point in
-                        "\(point.date.formatted(Self.monthAxisStyle)) : \(point.valueEUR.formatted(.currency(code: "EUR").precision(.fractionLength(0))))"
+                        "\(point.date.formatted(Self.axisDateStyle)) : \(point.valueEUR.formatted(.currency(code: "EUR").precision(.fractionLength(0))))"
                     }.joined(separator: ", ")
                 )
 
                 if points.contains(where: { !$0.isReliable }) {
-                    Text("Les points grisés reposent sur une couverture de prix partielle : tous les sets n'avaient pas de prix connu ce mois-là.")
+                    Text("Les points grisés reposent sur une couverture de prix partielle : tous les sets n'avaient pas de prix connu à cette date.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -332,21 +336,72 @@ struct StatisticsView: View {
         }
     }
 
-    private static let monthAxisStyle = Date.FormatStyle(locale: Locale(identifier: "fr_FR"))
+    private static let axisDateStyle = Date.FormatStyle(locale: Locale(identifier: "fr_FR"))
+        .day()
         .month(.abbreviated)
         .year(.twoDigits)
 
-    /// Chart-ready projection of the stored snapshots. A row whose `monthKey` doesn't parse is
-    /// dropped rather than plotted at a made-up date — nothing this app writes can produce one, but
-    /// the chart shouldn't be the thing that invents a value for it.
-    private static func valuePoints(_ snapshots: [CollectionValueSnapshot]) -> [CollectionValuePoint] {
-        snapshots.compactMap { snapshot in
-            guard let date = snapshot.monthStart() else { return nil }
+    /// A point stays daily for this many days of age, then buckets weekly.
+    private static let dailyWindowDays = 14
+    /// A point stays weekly out to this many days of age, then buckets monthly.
+    private static let weeklyWindowDays = 90
+
+    /// Downsamples the stored day rows into chart points, adaptively: the last `dailyWindowDays`
+    /// days plot one point each, the next stretch out to `weeklyWindowDays` days collapses to one
+    /// point per ISO week, and anything older collapses to one point per calendar month. Each bucket
+    /// keeps its chronologically **latest** row as the representative point — same "best reading
+    /// wins" semantics `recordCollectionValueSnapshot` already applies within a single day, just
+    /// extended across a week/month of them.
+    ///
+    /// A row whose `dayKey` doesn't parse is dropped rather than plotted at a made-up date — nothing
+    /// this app writes can produce one, but the chart shouldn't be the thing that invents a value
+    /// for it.
+    private static func valuePoints(
+        _ snapshots: [CollectionValueSnapshot],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [CollectionValuePoint] {
+        let dated = snapshots
+            .compactMap { snapshot -> (snapshot: CollectionValueSnapshot, date: Date)? in
+                guard let date = snapshot.date(calendar: calendar) else { return nil }
+                return (snapshot, date)
+            }
+            .sorted { $0.date < $1.date }
+
+        var bucketOrder: [String] = []
+        var latestInBucket: [String: (snapshot: CollectionValueSnapshot, date: Date)] = [:]
+
+        for entry in dated {
+            let ageDays = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: entry.date),
+                to: calendar.startOfDay(for: now)
+            ).day ?? 0
+
+            let bucketKey: String
+            if ageDays < dailyWindowDays {
+                bucketKey = "d-\(entry.snapshot.dayKey)"
+            } else if ageDays < weeklyWindowDays {
+                let week = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: entry.date)
+                bucketKey = "w-\(week.yearForWeekOfYear ?? 0)-\(week.weekOfYear ?? 0)"
+            } else {
+                let month = calendar.dateComponents([.year, .month], from: entry.date)
+                bucketKey = "m-\(month.year ?? 0)-\(month.month ?? 0)"
+            }
+
+            // `dated` is chronological, so simply overwriting on every visit leaves each bucket's
+            // latest row as the one still standing once the loop ends.
+            if latestInBucket[bucketKey] == nil { bucketOrder.append(bucketKey) }
+            latestInBucket[bucketKey] = entry
+        }
+
+        return bucketOrder.compactMap { key in
+            guard let entry = latestInBucket[key] else { return nil }
             return CollectionValuePoint(
-                id: snapshot.monthKey,
-                date: date,
-                valueEUR: snapshot.totalValueEUR,
-                isReliable: snapshot.coverage >= CollectionValueSnapshot.reliableCoverage
+                id: entry.snapshot.dayKey,
+                date: entry.date,
+                valueEUR: entry.snapshot.totalValueEUR,
+                isReliable: entry.snapshot.coverage >= CollectionValueSnapshot.reliableCoverage
             )
         }
     }
@@ -424,11 +479,12 @@ struct StatisticsView: View {
 
 }
 
-/// One plotted month of the collection-value chart (#216). A value type rather than the
-/// `CollectionValueSnapshot` itself: `monthStart()` is optional and `coverage` is a threshold
-/// question, and neither belongs inside a `Chart` content builder.
+/// One plotted day/week/month bucket of the collection-value chart (#216, #244). A value type
+/// rather than the `CollectionValueSnapshot` itself: `date(calendar:)` is optional and `coverage` is
+/// a threshold question, and neither belongs inside a `Chart` content builder.
 private struct CollectionValuePoint: Identifiable {
-    /// The snapshot's `monthKey` — already unique per row by construction.
+    /// The representative snapshot's `dayKey` — unique per row by construction, and `valuePoints`
+    /// picks at most one representative row per bucket, so this stays unique across the chart too.
     let id: String
     let date: Date
     let valueEUR: Double
