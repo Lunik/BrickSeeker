@@ -116,7 +116,7 @@ final class StatisticsViewModel {
     /// Passes `stats` straight through instead of going via `CollectionValueSnapshotRecorder`, which
     /// would re-derive the same totals from the repository — the recorded value is then, by
     /// construction, the one on screen. The repository method owns the idempotence and the coverage
-    /// guard that stops an expired-cache reading from overwriting a good day, so calling it on every
+    /// guard that stops a zero-coverage reading from overwriting a good day, so calling it on every
     /// `load()` (appear, sheet dismissal, post-sync) is safe.
     private func recordValueSnapshot() {
         localRepository.recordCollectionValueSnapshot(
@@ -174,10 +174,10 @@ final class StatisticsViewModel {
         effectivePriceEUR(for: set, quotes: localRepository.cachedPrices(setNum: set.setNum))
     }
 
-    /// `effectivePriceEUR(for:)` with the set's non-expired quotes already in hand — same
-    /// resolution chain, no fetch. `quotes` must be pre-filtered the way both
-    /// `LocalRepository.cachedPrices(setNum:)` and `SetPriceIndex.pricesBySetNum` do it (expired
-    /// rows dropped), which is why callers pass one of those two.
+    /// `effectivePriceEUR(for:)` with the set's quotes already in hand — same resolution chain, no
+    /// fetch. `quotes` should come from `LocalRepository.cachedPrices(setNum:)` or
+    /// `SetPriceIndex.pricesBySetNum`, which is why callers pass one of those two — not because
+    /// either filters anything out any more (#244), just to keep one shared read path.
     private func effectivePriceEUR(for set: CachedSet, quotes: [PriceQuote]) -> Double? {
         let condition = set.currentListId.flatMap { conditionByListId[$0] }
         return resolveCollectionPrice(storePriceEUR: set.storePriceEUR, condition: condition, quotes: quotes)

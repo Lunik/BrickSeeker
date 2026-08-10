@@ -93,6 +93,14 @@ struct PriceQuote: Codable, Hashable {
         guard let lotCount else { return false }
         return lotCount > 0 && lotCount <= 2
     }
+
+    /// Same non-blocking "this is getting old" signal as `CachedSetPrice.isStale` (#244), for the
+    /// in-memory quotes views work with directly (`SetDetailViewModel.priceQuotes`) rather than the
+    /// SwiftData row. Shares the same threshold so a quote doesn't read as stale in one place and
+    /// fresh in another depending on which type happens to be at hand.
+    var isStale: Bool {
+        Date().timeIntervalSince(fetchedAt) > CachedSetPrice.staleAfter
+    }
 }
 
 /// One real, completed sale behind a `PriceQuote` — BrickLink's `price_detail[]` under

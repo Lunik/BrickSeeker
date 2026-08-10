@@ -388,6 +388,7 @@ struct SetDetailView: View {
                 setName: viewModel.legoSet.name,
                 referencePriceEUR: viewModel.storePrice?.amount,
                 referenceCurrency: viewModel.storePrice?.currency ?? "EUR",
+                referenceFetchedAt: viewModel.storePriceFetchedAt,
                 quotes: viewModel.priceQuotes,
                 priceText: $priceInputText,
                 onSave: savePricePrompt
@@ -408,6 +409,7 @@ struct SetDetailView: View {
                 setName: viewModel.legoSet.name,
                 referencePriceEUR: viewModel.storePrice?.amount,
                 referenceCurrency: viewModel.storePrice?.currency ?? "EUR",
+                referenceFetchedAt: viewModel.storePriceFetchedAt,
                 quotes: viewModel.priceQuotes,
                 priceText: $paidPriceInputText,
                 purpose: .paidPrice,
@@ -498,9 +500,18 @@ struct SetDetailView: View {
         let setNum = viewModel.legoSet.setNum
         paidPriceEUR = repository.paidPrice(setNum: setNum)
         listCondition = collectionListId.flatMap { repository.conditionByListId()[$0] }
+        // Store price and its `fetchedAt` are pulled from the same source together — the live
+        // view model when it has one, else the same cached row's own timestamp — so `asOf` (#244)
+        // never pairs a live amount with a stale cache date or vice versa.
+        let cachedSet = repository.cachedSet(setNum: setNum)
+        let storePriceEUR = viewModel.storePrice?.amount ?? cachedSet?.storePriceEUR
+        let storePriceFetchedAt = viewModel.storePrice?.amount != nil
+            ? viewModel.storePriceFetchedAt
+            : cachedSet?.storePriceFetchedAt
         valuation = SetValuationCalculator.make(
             setNum: setNum,
-            storePriceEUR: viewModel.storePrice?.amount ?? repository.cachedSet(setNum: setNum)?.storePriceEUR,
+            storePriceEUR: storePriceEUR,
+            storePriceFetchedAt: storePriceFetchedAt,
             paidPriceEUR: paidPriceEUR,
             condition: listCondition,
             quotes: viewModel.priceQuotes
@@ -601,6 +612,15 @@ struct SetDetailView: View {
                 Text(valuationBasisCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                // A stale price no longer disappears from the resolvers behind "valeur estimée"
+                // (#244), so it can silently be the one that won — this is what says so, rather
+                // than presenting an old cote as today's reading.
+                if valuation.isStale, let asOf = valuation.asOf {
+                    Text("Cote \(PriceAge.caption(for: asOf))")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(valuationAccessibilityLabel)
@@ -707,6 +727,9 @@ struct SetDetailView: View {
             }
         }
         parts.append(valuationBasisCaption)
+        if valuation.isStale, let asOf = valuation.asOf {
+            parts.append("cote \(PriceAge.caption(for: asOf))")
+        }
         return parts.joined(separator: ", ")
     }
 
@@ -1575,6 +1598,15 @@ struct SetDetailView: View {
                     .font(.caption2)
                     .foregroundStyle(quote.isThinSample ? .orange : .secondary)
                     .accessibilityLabel(range.accessibilityLabel)
+            }
+
+            // A price is never dropped from display for being old any more (#244) — it must say
+            // its own age instead, so a six-month-old quote doesn't pass for today's.
+            if let quote, quote.isStale {
+                Text(PriceAge.caption(for: quote.fetchedAt))
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Cote \(PriceAge.caption(for: quote.fetchedAt))")
             }
         }
     }

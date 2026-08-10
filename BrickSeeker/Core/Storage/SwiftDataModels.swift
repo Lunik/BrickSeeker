@@ -146,8 +146,11 @@ final class CollectionSyncState {
 
 /// A price quote scraped from an external source (BrickLink, Amazon),
 /// cached per set+source so the price section doesn't re-scrape on every
-/// screen visit. Prices move slowly, so the TTL is much longer than
-/// `CachedSet`'s.
+/// screen visit. Never expires (#244): a price stays visible — offline, or after months of
+/// inactivity — until a newer fetch overwrites it in place. `fetchedAt` is kept for two purposes
+/// that have nothing to do with hiding the row: `staleAfter` refresh policies elsewhere
+/// (`SetDetailViewModel`) use it to decide when to go get a new one, and `isStale` below uses it
+/// to tell the UI when to caption a price with its age instead of presenting it as today's.
 @Model
 final class CachedSetPrice {
     var setNum: String
@@ -164,6 +167,10 @@ final class CachedSetPrice {
     var maxAmount: Decimal?
     var lotCount: Int?
 
+    /// How old a price gets before the UI should say so (#244). Not a filter, not a TTL — purely
+    /// the threshold `isStale`/`PriceQuote.isStale` compare `fetchedAt` against.
+    static let staleAfter: TimeInterval = 7 * 24 * 60 * 60
+
     init(setNum: String, quote: PriceQuote) {
         self.setNum = setNum
         self.source = quote.source.rawValue
@@ -176,8 +183,11 @@ final class CachedSetPrice {
         self.lotCount = quote.lotCount
     }
 
-    var isExpired: Bool {
-        Date().timeIntervalSince(fetchedAt) > 7 * 24 * 60 * 60
+    /// Non-blocking "this is getting old" signal for display only (#244) — a stale price is still
+    /// shown, never dropped from a query; callers that need to caption or grey it out check this
+    /// instead. Not used to decide when to re-fetch; that's `staleAfter`'s job.
+    var isStale: Bool {
+        Date().timeIntervalSince(fetchedAt) > Self.staleAfter
     }
 
     var quote: PriceQuote? {
@@ -236,9 +246,8 @@ final class SoldListingEntry {
 }
 
 /// An append-only price reading, kept separate from `CachedSetPrice` (which only ever holds the
-/// latest value per set+source for the short-lived TTL cache). One entry is recorded per
-/// set+source+day, at the same point where a price is already fetched for display — never as a
-/// fetch of its own.
+/// latest value per set+source, for display — see #244). One entry is recorded per set+source+day,
+/// at the same point where a price is already fetched for display — never as a fetch of its own.
 ///
 /// Until #230 that meant "only while the app is open". A **bounded** background pass now also
 /// refreshes prices (BrickLink API only, and only for the sets under watch — the wishlist plus the
@@ -274,10 +283,11 @@ final class PriceHistoryEntry {
 /// re-fetched from anywhere. Same doctrine that already keeps `PriceHistoryEntry`/`ScanEvent` out of
 /// it — "vider le cache" purges what can be rebuilt, not history that can't.
 ///
-/// `pricedSetsCount` is stored, not derived, because it is what makes the row trustworthy:
-/// `CachedSetPrice` expires after 7 days, so a collection left alone for a week values itself at
-/// nearly nothing. The writer refuses to overwrite a day with a worse-covered reading (and refuses
-/// to write at all at zero coverage), and the chart greys the points whose coverage was thin.
+/// `pricedSetsCount` is stored, not derived, because it is what makes the row trustworthy: even
+/// though `CachedSetPrice` no longer expires (#244), a genuinely zero-coverage reading (nothing
+/// ever fetched, or a total outage) is still possible and just as capable of undervaluing the
+/// collection. The writer refuses to overwrite a day with a worse-covered reading (and refuses to
+/// write at all at zero coverage), and the chart greys the points whose coverage was thin.
 @Model
 final class CollectionValueSnapshot {
     /// `"2026-07-23"` — always built via `Self.dayKey(for:)`. Zero-padded so plain lexicographic

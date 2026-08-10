@@ -1,15 +1,16 @@
 import Foundation
 
-/// Shared by `HistoryView` and `CollectionView` (#67): both derive the same "set number →
-/// non-expired cached quotes" dictionary from an unfiltered `@Query` of `CachedSetPrice` before
-/// applying their own price-resolution rule per row (`resolveNewPrice` /
-/// `resolveCollectionPrice` — see SetRowView.swift).
+/// Shared by `HistoryView` and `CollectionView` (#67): both derive the same "set number → cached
+/// quotes" dictionary from an unfiltered `@Query` of `CachedSetPrice` before applying their own
+/// price-resolution rule per row (`resolveNewPrice` / `resolveCollectionPrice` — see
+/// SetRowView.swift). No age filtering here (#244) — a price is kept until a newer fetch replaces
+/// it, never dropped for being old.
 enum SetPriceIndex {
-    /// Groups non-expired cached price rows by set number. Expensive on a big collection
-    /// (thousands of rows re-wrapped into `PriceQuote`s) — memoize behind `Version`, don't call
-    /// per render.
+    /// Groups every cached price row by set number, regardless of age (#244). Expensive on a big
+    /// collection (thousands of rows re-wrapped into `PriceQuote`s) — memoize behind `Version`,
+    /// don't call per render.
     static func pricesBySetNum(_ prices: [CachedSetPrice]) -> [String: [PriceQuote]] {
-        Dictionary(grouping: prices.filter { !$0.isExpired }.compactMap { p -> (String, PriceQuote)? in
+        Dictionary(grouping: prices.compactMap { p -> (String, PriceQuote)? in
             guard let q = p.quote else { return nil }
             return (p.setNum, q)
         }, by: \.0).mapValues { $0.map(\.1) }

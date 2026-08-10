@@ -32,6 +32,10 @@ struct DealComparison: Identifiable, Hashable {
     let referenceAmount: Decimal
     let differenceAmount: Decimal
     let percent: Int
+    /// When `referenceAmount` was fetched (#244) — comparing a shelf price to a reference several
+    /// months old weakens the verdict, so the view surfaces this rather than staying silent about
+    /// it. `nil` when the caller didn't have a timestamp to hand in.
+    let fetchedAt: Date?
 }
 
 struct DealVerdictResult {
@@ -49,6 +53,7 @@ enum DealVerdictCalculator {
         priceSeen: Decimal,
         storeAmount: Double?,
         storeCurrency: String?,
+        storeFetchedAt: Date? = nil,
         quotes: [PriceQuote],
         currency: String = "EUR"
     ) -> DealVerdictResult? {
@@ -58,13 +63,19 @@ enum DealVerdictCalculator {
             comparisons.append(makeComparison(
                 label: "lego.com (officiel)",
                 reference: Decimal(storeAmount),
-                priceSeen: priceSeen
+                priceSeen: priceSeen,
+                fetchedAt: storeFetchedAt
             ))
         }
 
         for source in [PriceSource.bricklinkNew, .amazon, .bricklinkUsed] {
             guard let quote = quotes.first(where: { $0.source == source }), quote.currency == currency else { continue }
-            comparisons.append(makeComparison(label: source.displayName, reference: quote.amount, priceSeen: priceSeen))
+            comparisons.append(makeComparison(
+                label: source.displayName,
+                reference: quote.amount,
+                priceSeen: priceSeen,
+                fetchedAt: quote.fetchedAt
+            ))
         }
 
         guard !comparisons.isEmpty else { return nil }
@@ -81,11 +92,17 @@ enum DealVerdictCalculator {
         return DealVerdictResult(verdict: verdict, comparisons: comparisons)
     }
 
-    private static func makeComparison(label: String, reference: Decimal, priceSeen: Decimal) -> DealComparison {
+    private static func makeComparison(label: String, reference: Decimal, priceSeen: Decimal, fetchedAt: Date?) -> DealComparison {
         let difference = priceSeen - reference
         let referenceDouble = (reference as NSDecimalNumber).doubleValue
         let differenceDouble = (difference as NSDecimalNumber).doubleValue
         let percent = referenceDouble != 0 ? Int(((differenceDouble / referenceDouble) * 100).rounded()) : 0
-        return DealComparison(label: label, referenceAmount: reference, differenceAmount: difference, percent: percent)
+        return DealComparison(
+            label: label,
+            referenceAmount: reference,
+            differenceAmount: difference,
+            percent: percent,
+            fetchedAt: fetchedAt
+        )
     }
 }

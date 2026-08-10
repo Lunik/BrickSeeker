@@ -502,8 +502,9 @@ final class LocalRepository {
 
     /// Deliberately does NOT touch `PriceHistoryEntry` — the price-evolution chart in
     /// `SetDetail` is the whole point of recording it over time, and "vider le cache"
-    /// is meant to discard reconstructible short-TTL data (cached sets/lists/current
-    /// prices), not a history the app can't get back by re-fetching. `ScanEvent` rows are
+    /// is meant to discard reconstructible data (cached sets/lists/current prices — the
+    /// latter kept indefinitely for display since #244, but always re-fetchable), not a
+    /// history the app can't get back by re-fetching. `ScanEvent` rows are
     /// kept for the same reason (they're the "when did I scan this" history), but their
     /// location fields are stripped: purging the history revokes the "where" (issue #46).
     /// `SetPurchaseRecord` is kept too, and for the strongest version of that reason: a paid
@@ -535,12 +536,14 @@ final class LocalRepository {
         try? modelContext.save()
     }
 
-    /// Non-expired cached price quotes for a set, regardless of source.
+    /// Every cached price quote for a set, regardless of source or age (#244) — a quote is never
+    /// dropped here just because it's old; it stays until a newer fetch overwrites it in place.
+    /// Callers that need to flag an old reading check `PriceQuote.isStale` themselves.
     func cachedPrices(setNum: String) -> [PriceQuote] {
         let cached = (try? modelContext.fetch(
             FetchDescriptor<CachedSetPrice>(predicate: #Predicate { $0.setNum == setNum })
         )) ?? []
-        return cached.filter { !$0.isExpired }.compactMap(\.quote)
+        return cached.compactMap(\.quote)
     }
 
     /// Every cached price row in one fetch, for callers that need quotes for *many* sets at once
@@ -553,9 +556,12 @@ final class LocalRepository {
 
     /// `reconcile` should only be `true` when `quotes` comes from a genuine live fetch attempt
     /// (not a cache-only read) — it deletes any cached source missing from `quotes`, so a source
-    /// that went "Indisponible" stops showing its last known price for the rest of the 7-day
-    /// cache TTL. Left `false` for cache-only writes (e.g. the collection-wide batch updater),
-    /// where an empty/partial result can't be distinguished from a transient network hiccup.
+    /// that went "Indisponible" stops showing its last known price. Left `false` for cache-only
+    /// writes (e.g. the collection-wide batch updater), where an empty/partial result can't be
+    /// distinguished from a transient network hiccup — and since prices no longer expire (#244),
+    /// a row written with `reconcile: false` for a source that's since gone silent will keep
+    /// showing that last known price indefinitely, until either a reconciled fetch (SetDetail's
+    /// manual refresh) clears it or the source answers again.
     func cachePrices(_ quotes: [PriceQuote], setNum: String, reconcile: Bool = false) {
         // One fetch of this set's cached price rows, indexed by source, instead of one fetch per
         // quote — it also serves the reconcile pass.
@@ -675,11 +681,13 @@ final class LocalRepository {
     /// Idempotent by design, because both callers fire freely — opening Statistiques and finishing a
     /// price batch — and neither knows what the other already wrote today.
     ///
-    /// **The coverage guard is the load-bearing part.** `CachedSetPrice.isExpired` is 7 days, so a
-    /// collection nobody has refreshed for a week resolves to a near-zero total; overwriting today's
-    /// row with that would destroy a good reading and put a fictional crash in the chart. So:
-    /// nothing is written at zero coverage, and an existing row for today is only replaced by a
-    /// reading that priced **at least as many** sets as it did.
+    /// **The coverage guard is still load-bearing even without a price TTL (#244).** Cached prices
+    /// no longer evict themselves, so a collection nobody has refreshed in a while no longer
+    /// resolves to a near-zero total on that account — but a genuinely uncovered reading is still
+    /// possible (first launch before any price has ever been fetched, a totally offline device) and
+    /// would be exactly as destructive if written over a good one. So: nothing is written at zero
+    /// coverage, and an existing row for today is only replaced by a reading that priced **at
+    /// least as many** sets as it did.
     func recordCollectionValueSnapshot(
         totalValueEUR: Double,
         setsCount: Int,
