@@ -85,7 +85,11 @@ struct NewSetsView: View {
     }
 
     private func resolvedPrice(for legoSet: LegoSet) -> Double? {
-        resolveNewPrice(storePriceEUR: cachedByNum[legoSet.setNum]?.storePriceEUR, quotes: pricesBySetNum[legoSet.setNum] ?? [])
+        resolveNewPrice(
+            storePriceEUR: cachedByNum[legoSet.setNum]?.storePriceEUR,
+            availability: cachedByNum[legoSet.setNum]?.storeAvailabilityStatus ?? .unknown,
+            quotes: pricesBySetNum[legoSet.setNum] ?? []
+        )
     }
 
     private func toggleSelection(_ setNum: String) {

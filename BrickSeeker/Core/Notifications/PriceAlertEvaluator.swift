@@ -34,10 +34,11 @@ enum PriceAlertEvaluator {
 
         let cached = repository.cachedSet(setNum: setNum)
         let storePriceEUR = isFreshEnoughForAlerts(cached?.storePriceFetchedAt) ? cached?.storePriceEUR : nil
+        let availability = cached?.storeAvailabilityStatus ?? .unknown
         let quotes = repository.cachedPrices(setNum: setNum).filter { isFreshEnoughForAlerts($0.fetchedAt) }
 
         for alert in alerts {
-            evaluate(alert, storePriceEUR: storePriceEUR, quotes: quotes)
+            evaluate(alert, storePriceEUR: storePriceEUR, availability: availability, quotes: quotes)
         }
         try? modelContext.save()
     }
@@ -57,11 +58,12 @@ enum PriceAlertEvaluator {
     static func watchedPrice(
         condition: ListCondition,
         storePriceEUR: Double?,
+        availability: StoreAvailabilityStatus,
         quotes: [PriceQuote]
     ) -> Double? {
         switch condition {
         case .newSet:
-            return resolveNewPrice(storePriceEUR: storePriceEUR, quotes: quotes)
+            return resolveNewPrice(storePriceEUR: storePriceEUR, availability: availability, quotes: quotes)
         case .used:
             return quotes.first(where: { $0.source == .bricklinkUsed })
                 .map { ($0.amount as NSDecimalNumber).doubleValue }
@@ -70,12 +72,12 @@ enum PriceAlertEvaluator {
 
     /// Mutates the alert's evaluation state and posts the notification on a genuine crossing.
     /// Does not save — the caller batches that.
-    private static func evaluate(_ alert: PriceAlert, storePriceEUR: Double?, quotes: [PriceQuote]) {
+    private static func evaluate(_ alert: PriceAlert, storePriceEUR: Double?, availability: StoreAvailabilityStatus, quotes: [PriceQuote]) {
         guard let threshold = alert.effectiveThresholdEUR else { return }
         // No price for this condition yet (an occasion alert on a set BrickLink has never sold, a
         // neuf alert before any source answered) — leave `wasBelowThreshold` untouched rather than
         // resetting it, so "no data" doesn't silently re-arm the crossing detector.
-        guard let price = watchedPrice(condition: alert.condition, storePriceEUR: storePriceEUR, quotes: quotes) else { return }
+        guard let price = watchedPrice(condition: alert.condition, storePriceEUR: storePriceEUR, availability: availability, quotes: quotes) else { return }
 
         alert.lastObservedPriceEUR = price
         let isBelow = price <= threshold

@@ -180,7 +180,12 @@ final class StatisticsViewModel {
     /// either filters anything out any more (#244), just to keep one shared read path.
     private func effectivePriceEUR(for set: CachedSet, quotes: [PriceQuote]) -> Double? {
         let condition = set.currentListId.flatMap { conditionByListId[$0] }
-        return resolveCollectionPrice(storePriceEUR: set.storePriceEUR, condition: condition, quotes: quotes)
+        return resolveCollectionPrice(
+            storePriceEUR: set.storePriceEUR,
+            condition: condition,
+            availability: set.storeAvailabilityStatus,
+            quotes: quotes
+        )
     }
 
     /// - Parameters:

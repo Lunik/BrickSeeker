@@ -127,8 +127,14 @@ func mostExpensiveAmazonOrCdiscountPrice(in quotes: [PriceQuote]) -> Double? {
 
 /// New-price fallback chain used by HistoryView: lego.com retail → best(Amazon, Cdiscount) →
 /// BrickLink new. Never returns a used price.
-func resolveNewPrice(storePriceEUR: Double?, quotes: [PriceQuote]) -> Double? {
-    if let retail = storePriceEUR { return retail }
+///
+/// `availability` gates the retail step (issue #243): lego.com keeps showing a residual
+/// `product:price:amount` for a set it no longer sells (see AGENTS.md), so a `.retired` set skips
+/// straight past `storePriceEUR` to the market chain instead of reporting that stale figure as
+/// its price. `.available`/`.outOfStock`/`.unknown` are unaffected — a temporary stock-out or a
+/// status that was simply never checked isn't reason enough to distrust the retail price.
+func resolveNewPrice(storePriceEUR: Double?, availability: StoreAvailabilityStatus, quotes: [PriceQuote]) -> Double? {
+    if availability != .retired, let retail = storePriceEUR { return retail }
     if let amazonOrCdiscount = bestAmazonOrCdiscountPrice(in: quotes) { return amazonOrCdiscount }
     if let q = quotes.first(where: { $0.source == .bricklinkNew }) {
         return (q.amount as NSDecimalNumber).doubleValue
@@ -139,8 +145,10 @@ func resolveNewPrice(storePriceEUR: Double?, quotes: [PriceQuote]) -> Double? {
 /// Same chain as `resolveNewPrice`, but takes the pricier of Amazon/Cdiscount rather than the
 /// cheaper (issue #124) — collection valuation (`resolveCollectionPrice`) shouldn't under-value a
 /// set based on which marketplace happened to be cheaper that day.
-private func resolveNewPriceForValuation(storePriceEUR: Double?, quotes: [PriceQuote]) -> Double? {
-    if let retail = storePriceEUR { return retail }
+///
+/// Same `.retired` gate as `resolveNewPrice` (issue #243) — see its doc comment.
+private func resolveNewPriceForValuation(storePriceEUR: Double?, availability: StoreAvailabilityStatus, quotes: [PriceQuote]) -> Double? {
+    if availability != .retired, let retail = storePriceEUR { return retail }
     if let amazonOrCdiscount = mostExpensiveAmazonOrCdiscountPrice(in: quotes) { return amazonOrCdiscount }
     if let q = quotes.first(where: { $0.source == .bricklinkNew }) {
         return (q.amount as NSDecimalNumber).doubleValue
@@ -163,12 +171,18 @@ private func resolveNewPriceForValuation(storePriceEUR: Double?, quotes: [PriceQ
 /// is strictly last-resort and does **not** reorder the new-price precedence (lego.com > Amazon/
 /// Cdiscount > BrickLink new, see #124). `nil` still means "no price at any source" — genuinely
 /// unfindable, not merely un-fetched.
+///
+/// `availability` is `CachedSet.storeAvailabilityStatus` — passed through unchanged to
+/// `resolveNewPriceForValuation`'s `.retired` gate (issue #243). `basis`/reference for the
+/// growth percentage stays the retail price regardless (`SetValuationCalculator`); only *this*
+/// current-value figure stops trusting a retired set's residual retail price.
 func resolveCollectionPrice(
     storePriceEUR: Double?,
     condition: ListCondition?,
+    availability: StoreAvailabilityStatus,
     quotes: [PriceQuote]
 ) -> Double? {
-    resolveCollectionPriceDetailed(storePriceEUR: storePriceEUR, condition: condition, quotes: quotes)?.amount
+    resolveCollectionPriceDetailed(storePriceEUR: storePriceEUR, condition: condition, availability: availability, quotes: quotes)?.amount
 }
 
 /// Which `ListCondition` actually produced `resolveCollectionPrice`'s number (issue #157) —
@@ -179,9 +193,10 @@ func resolveCollectionPrice(
 func resolveCollectionPriceCondition(
     storePriceEUR: Double?,
     condition: ListCondition?,
+    availability: StoreAvailabilityStatus,
     quotes: [PriceQuote]
 ) -> ListCondition? {
-    resolveCollectionPriceDetailed(storePriceEUR: storePriceEUR, condition: condition, quotes: quotes)?.condition
+    resolveCollectionPriceDetailed(storePriceEUR: storePriceEUR, condition: condition, availability: availability, quotes: quotes)?.condition
 }
 
 /// Shared branching behind `resolveCollectionPrice`/`resolveCollectionPriceCondition` — a single
@@ -189,11 +204,12 @@ func resolveCollectionPriceCondition(
 private func resolveCollectionPriceDetailed(
     storePriceEUR: Double?,
     condition: ListCondition?,
+    availability: StoreAvailabilityStatus,
     quotes: [PriceQuote]
 ) -> (amount: Double, condition: ListCondition)? {
     let usedPrice = quotes.first(where: { $0.source == .bricklinkUsed })
         .map { ($0.amount as NSDecimalNumber).doubleValue }
-    let newPrice = resolveNewPriceForValuation(storePriceEUR: storePriceEUR, quotes: quotes)
+    let newPrice = resolveNewPriceForValuation(storePriceEUR: storePriceEUR, availability: availability, quotes: quotes)
     switch condition ?? .newSet {
     case .newSet:
         if let newPrice { return (newPrice, .newSet) }

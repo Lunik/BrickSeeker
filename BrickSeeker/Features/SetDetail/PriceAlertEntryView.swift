@@ -26,6 +26,10 @@ struct PriceAlertEntryView: View {
     let setImgUrl: String?
     /// lego.com retail price, when known — the preferred percentage reference.
     let storePriceEUR: Double?
+    /// Gates `storePriceEUR` out of `PriceAlertEvaluator.watchedPrice`'s `.newSet` chain when
+    /// `.retired` (issue #243) — the reference/current-price rows here must agree with the
+    /// header's own valuation about a retired set's stale residual retail price.
+    var availability: StoreAvailabilityStatus = .unknown
     let quotes: [PriceQuote]
 
     @Environment(\.dismiss) private var dismiss
@@ -53,13 +57,18 @@ struct PriceAlertEntryView: View {
     /// reason for naming the source) as `ScanPriceEntryView.discountReference`: applying a
     /// percentage to a marketplace quote instead of the retail price is an approximation, and the
     /// footer has to say which one it just did.
+    ///
+    /// Skips straight to `watchedPrice`'s market chain when `.retired` (issue #243), same as
+    /// `currentPrice` below — a retired set's residual `storePriceEUR` must not become a threshold
+    /// anchor here while the header card already refuses to value the set off it.
     private var reference: (amountEUR: Double, sourceName: String)? {
-        if condition == .newSet, let storePriceEUR {
+        if condition == .newSet, availability != .retired, let storePriceEUR {
             return (storePriceEUR, String(localized: "lego.com (officiel)"))
         }
         guard let amount = PriceAlertEvaluator.watchedPrice(
             condition: condition,
             storePriceEUR: condition == .newSet ? storePriceEUR : nil,
+            availability: availability,
             quotes: quotes
         ) else { return nil }
         let source = quotes.first { ($0.amount as NSDecimalNumber).doubleValue == amount }?.source
@@ -105,6 +114,7 @@ struct PriceAlertEntryView: View {
         PriceAlertEvaluator.watchedPrice(
             condition: condition,
             storePriceEUR: condition == .newSet ? storePriceEUR : nil,
+            availability: availability,
             quotes: quotes
         )
     }
