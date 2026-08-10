@@ -11,6 +11,11 @@ struct SetDetailView: View {
     @State private var showSettings = false
     @State private var showScanMap = false
     @State private var priceHistory: [PriceHistoryEntry] = []
+    /// Series names (`priceHistorySourceDisplayName` / `salesSeriesName`) the legend has isolated
+    /// in `priceHistoryChart` — empty means "show everything". Tapping a legend chip toggles its
+    /// membership; tapping the only selected chip again clears the set and restores all series,
+    /// so there's always a way back to the full chart without a separate reset control.
+    @State private var selectedPriceSeries: Set<String> = []
     /// Real BrickLink sales (#214), plotted as a scatter over the history lines. Loaded from the
     /// cache alongside `priceHistory` — same inputs, same refresh points, never fetched here.
     @State private var soldListings: [SoldListingEntry] = []
@@ -753,12 +758,29 @@ struct SetDetailView: View {
     private var priceHistoryChart: some View {
         let bySource = Dictionary(grouping: priceHistory, by: \.source)
         let sales = salesToPlot
+        let salesBySeries = Dictionary(grouping: sales, by: \.source)
+        // Same alphabetical order Swift Charts' automatic legend already drew (its domain sorts by
+        // the mark values), kept explicit so the custom legend below and `.chartForegroundStyleScale`
+        // agree on both the list of chips and which colour each one gets.
+        let seriesNames = Array(
+            Set(bySource.keys.map(\.priceHistorySourceDisplayName))
+                .union(salesBySeries.keys.map(Self.salesSeriesName))
+        ).sorted()
+        let seriesColors = Self.priceSeriesColors(count: seriesNames.count)
+        let visiblePriceSeriesCount = seriesNames.filter(isPriceSeriesVisible).count
         if priceHistory.count > 1 || !sales.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Évolution des prix")
-                    .font(.subheadline.bold())
+                HStack {
+                    Text("Évolution des prix")
+                        .font(.subheadline.bold())
+                    Spacer()
+                    if !selectedPriceSeries.isEmpty {
+                        Button("Tout afficher") { selectedPriceSeries.removeAll() }
+                            .font(.caption)
+                    }
+                }
                 Chart {
-                    ForEach(bySource.keys.sorted(), id: \.self) { source in
+                    ForEach(bySource.keys.sorted().filter { isPriceSeriesVisible($0.priceHistorySourceDisplayName) }, id: \.self) { source in
                         ForEach(bySource[source] ?? [], id: \.persistentModelID) { entry in
                             LineMark(
                                 x: .value("Date", entry.fetchedAt),
@@ -768,7 +790,7 @@ struct SetDetailView: View {
                             .symbol(by: .value("Source", source.priceHistorySourceDisplayName))
                         }
                     }
-                    ForEach(sales, id: \.persistentModelID) { sale in
+                    ForEach(sales.filter { isPriceSeriesVisible(Self.salesSeriesName($0.source)) }, id: \.persistentModelID) { sale in
                         PointMark(
                             x: .value("Date", sale.orderedAt),
                             y: .value("Prix", (sale.unitAmount as NSDecimalNumber).doubleValue)
@@ -788,16 +810,84 @@ struct SetDetailView: View {
                         .opacity(0.6)
                     }
                 }
+                // Pinned to the *full* series list regardless of the current filter, so a colour
+                // never shifts to a different series just because another one got hidden.
+                .chartForegroundStyleScale(domain: seriesNames, range: seriesColors)
+                // Replaced by `priceHistoryLegend` below, which is tappable — Swift Charts' own
+                // legend has no tap-to-filter hook.
+                .chartLegend(.hidden)
                 .frame(height: 180)
                 // Swift Charts draws no accessible content by default — VoiceOver saw nothing
                 // here at all (#143). A label + a plain-text summary of the latest reading per
                 // source stands in for a full `AXChartDescriptor` at a fraction of the code, and
                 // covers the actual question a VoiceOver user has ("what's the current price").
-                .accessibilityLabel("Évolution des prix, \(bySource.count) source\(bySource.count > 1 ? "s" : "")")
-                .accessibilityValue(priceHistoryAccessibilitySummary(bySource, sales: sales))
+                // Filtered the same way the visible marks are, so VoiceOver reports what's on
+                // screen rather than the full, possibly-hidden data set.
+                .accessibilityLabel("Évolution des prix, \(visiblePriceSeriesCount) source\(visiblePriceSeriesCount > 1 ? "s" : "")")
+                .accessibilityValue(priceHistoryAccessibilitySummary(
+                    bySource.filter { isPriceSeriesVisible($0.key.priceHistorySourceDisplayName) },
+                    sales: sales.filter { isPriceSeriesVisible(Self.salesSeriesName($0.source)) }
+                ))
+                priceHistoryLegend(seriesNames, colors: seriesColors)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardStyle(padding: 12)
+        }
+    }
+
+    /// True when `seriesName` should be drawn: everything is visible until the user isolates one
+    /// or more chips, at which point only the selected ones are.
+    private func isPriceSeriesVisible(_ seriesName: String) -> Bool {
+        selectedPriceSeries.isEmpty || selectedPriceSeries.contains(seriesName)
+    }
+
+    /// Tapping an unselected chip isolates it (deselecting is a separate tap, so multiple chips
+    /// can be isolated together to compare two series); tapping the last selected chip clears the
+    /// filter, matching the "Tout afficher" button next to the title.
+    private func togglePriceSeries(_ seriesName: String) {
+        if selectedPriceSeries.contains(seriesName) {
+            selectedPriceSeries.remove(seriesName)
+        } else {
+            selectedPriceSeries.insert(seriesName)
+        }
+    }
+
+    /// A palette wide enough for every source `SetDetailView` can plot (4 `PriceSource` cases +
+    /// lego.com + 2 BrickLink sales scatters = 7) with headroom; cycles rather than crashes if a
+    /// future source pushes past that.
+    private static let priceSeriesPalette: [Color] = [.blue, .green, .orange, .purple, .red, .cyan, .pink, .yellow, .mint, .indigo]
+
+    private static func priceSeriesColors(count: Int) -> [Color] {
+        (0..<count).map { priceSeriesPalette[$0 % priceSeriesPalette.count] }
+    }
+
+    /// Tappable stand-in for Swift Charts' automatic legend — same chip per series, coloured to
+    /// match `.chartForegroundStyleScale`, wrapped with `FlowLayout` since the chip count and
+    /// label length vary with how many sources/sales this set actually has.
+    @ViewBuilder
+    private func priceHistoryLegend(_ seriesNames: [String], colors: [Color]) -> some View {
+        FlowLayout(spacing: 8) {
+            ForEach(Array(zip(seriesNames, colors)), id: \.0) { name, color in
+                let isVisible = isPriceSeriesVisible(name)
+                Button {
+                    togglePriceSeries(name)
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 8, height: 8)
+                        Text(name)
+                            .font(.caption)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(isVisible ? color.opacity(0.15) : Color(.tertiarySystemFill)))
+                }
+                .buttonStyle(.plain)
+                .opacity(isVisible ? 1 : 0.5)
+                .accessibilityLabel("\(name), \(isVisible ? "affiché" : "masqué")")
+                .accessibilityHint("Appuyez pour isoler cette série sur le graphique")
+            }
         }
     }
 
