@@ -257,7 +257,7 @@ struct StatisticsView: View {
         }
     }
 
-    /// The adaptive value series (#216, adaptive granularity #244) — the day rows recorded by
+    /// The adaptive value series (#216) — the day rows recorded by
     /// `StatisticsViewModel.load()` and by every completed price batch, downsampled by `valuePoints`
     /// into one point per day for the last 14 days, one per week from 14 to 90 days ago, and one per
     /// month beyond that. A day/week/month bucket is re-evaluated relative to "now" on every render,
@@ -479,7 +479,7 @@ struct StatisticsView: View {
 
 }
 
-/// One plotted day/week/month bucket of the collection-value chart (#216, #244). A value type
+/// One plotted day/week/month bucket of the collection-value chart (#216). A value type
 /// rather than the `CollectionValueSnapshot` itself: `date(calendar:)` is optional and `coverage` is
 /// a threshold question, and neither belongs inside a `Chart` content builder.
 private struct CollectionValuePoint: Identifiable {

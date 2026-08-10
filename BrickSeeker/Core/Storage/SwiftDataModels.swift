@@ -263,7 +263,7 @@ final class PriceHistoryEntry {
     }
 }
 
-/// One day's reading of what the whole collection is worth (#216, day granularity #244) — the local
+/// One day's reading of what the whole collection is worth (#216) — the local
 /// equivalent of BrickEconomy's `periods`, and the series behind the "Valeur de la collection" chart
 /// in Statistiques, which adaptively buckets these rows into daily/weekly/monthly points depending
 /// on how old they are (see `StatisticsView.valuePoints`). One row per calendar day, at most 1460 of
@@ -283,7 +283,7 @@ final class CollectionValueSnapshot {
     /// `"2026-07-23"` — always built via `Self.dayKey(for:)`. Zero-padded so plain lexicographic
     /// ordering is also chronological ordering, which is what the fetch sort and the 1460-day purge
     /// rely on. `originalName` keeps this the same underlying column as the month-granularity `"2026-
-    /// 07"` rows written before #244 — `date(calendar:)` below still parses those.
+    /// 07"` rows written when this was month-granularity — `date(calendar:)` below still parses those.
     @Attribute(originalName: "monthKey")
     var dayKey: String
     /// When this row was last written — within the day, the reading can be refreshed several times
@@ -324,7 +324,7 @@ final class CollectionValueSnapshot {
     }
 
     /// This row's instant on a `Date` axis: the exact day for a `"YYYY-MM-DD"` key, or the 1st of
-    /// the month for a pre-#244 `"YYYY-MM"` key still sitting in the store. `nil` for a key that
+    /// the month for a legacy `"YYYY-MM"` key still sitting in the store. `nil` for a key that
     /// parses as neither — no such row is written by this app, but the chart shouldn't invent a date
     /// for one that somehow exists.
     func date(calendar: Calendar = .current) -> Date? {

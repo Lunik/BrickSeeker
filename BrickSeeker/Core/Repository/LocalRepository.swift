@@ -663,7 +663,7 @@ final class LocalRepository {
         }
     }
 
-    // MARK: - Collection value history (issue #216, day granularity #244)
+    // MARK: - Collection value history (issue #216, adaptive granularity follow-up)
 
     /// Records what the whole collection is worth today — one `CollectionValueSnapshot` per
     /// calendar day, updated in place while the day is current. `StatisticsView` then buckets these

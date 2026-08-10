@@ -79,7 +79,7 @@ struct CollectionStats {
 @MainActor
 final class StatisticsViewModel {
     var stats: CollectionStats = .empty
-    /// Daily collection-value readings, oldest first (#216, #244) — the raw series `StatisticsView`
+    /// Daily collection-value readings, oldest first (#216) — the raw series `StatisticsView`
     /// buckets into the "Valeur de la collection" chart's points. Refreshed by `load()` only: a
     /// snapshot is at most one row per day, so there's nothing for the per-`done` `recomputeStats()`
     /// to keep up with.
