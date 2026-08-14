@@ -8,7 +8,12 @@ struct HomeView: View {
     @State private var lookupViewModel = ScannerViewModel()
     @State private var priceAlertRouter = PriceAlertRouter.shared
 
-    @State private var hasAPIKey = KeychainService.shared.hasAPIKey
+    // "Known missing", never a plain "no key" (#249): a Keychain read that failed because the
+    // device was locked must not put an accusatory banner on screen. Refreshed on every foreground
+    // return (see the `scenePhase` observer below) so a value captured while the Keychain was
+    // unreadable corrects itself instead of sticking until the user opens Réglages.
+    @State private var apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var showManualEntry = false
     @State private var showPhotoPicker = false
@@ -53,7 +58,7 @@ struct HomeView: View {
                             .font(.largeTitle.bold())
                             .padding(.top, 16)
 
-                        if !hasAPIKey {
+                        if apiKeyIsMissing {
                             apiKeyWarningBanner
                         }
 
@@ -108,7 +113,7 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showSettings, onDismiss: {
-                hasAPIKey = KeychainService.shared.hasAPIKey
+                apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
                 Task { await viewModel.syncCollection() }
                 // The minifig catalogue's own download/purge lives in Settings too (issue #170) —
                 // refresh the Home tile's count in case it changed there, same reasoning as the
@@ -154,6 +159,15 @@ struct HomeView: View {
             // it can be reached without ever opening a list screen — those are where the theme
             // table already gets refreshed. No-ops unless it's missing or stale.
             Task { await ThemeNameStore.shared.refreshIfNeeded() }
+            apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
+        }
+        // Re-read on every return to the foreground (#249b), not just when Réglages closes. The
+        // Keychain is unreadable while the device is locked, so a view built or restored in that
+        // state used to capture "no key" and keep showing it forever — the app has to be able to
+        // correct itself once the device is unlocked again, without the user going anywhere.
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
         }
         .onChange(of: pendingAction) { _, _ in consumePendingAction() }
         // Warm-app case: the notification is tapped while Home is already on screen, so the

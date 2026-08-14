@@ -238,6 +238,30 @@ of Rebrickable auth live in Settings (gear icon):
 If you're asked to add a "login" flow back: don't gate the app behind it. Settings is the right
 place for both credentials.
 
+### A Keychain read has three outcomes, not two (#249)
+
+Everything above is stored via `KeychainService`, which writes with
+`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` — **not** `WhenUnlocked…`. The app reads
+credentials from contexts where the device is legitimately locked: the `BGAppRefreshTask` of #230
+(BrickLink credentials) and `CheckSetPriceIntent` answering Siri from the lock screen (API key).
+Under `WhenUnlocked…` both simply failed, silently. `ThisDeviceOnly` is kept, so the "not in iCloud
+Keychain, not in backups" claim in `PRIVACY.md`/`PrivacyDetailView` still holds — don't drop it.
+`migrateAccessibilityIfNeeded()` (called from `AppDelegate`) re-stamps items written by older
+builds; it retries at the next launch rather than recording success if the device was locked.
+
+Reads therefore return `KeychainItemState`, and the third case is the point of it:
+
+- `.absent` (`errSecItemNotFound`) — **the only** state that may produce "non configuré" copy.
+- `.undetermined` (anything else, chiefly `errSecInteractionNotAllowed`) — unknown, never "absent".
+- `.present` — required by `.isUsable` before attempting an authenticated call.
+
+`.isKnownMissing` and `.isUsable` are deliberately not opposites; pick per call site by asking
+whether you're about to *accuse the user of not configuring something* or *sign a request*. Never
+reintroduce a `hasAPIKey: Bool` — collapsing the three states is what put a permanent "Clé API
+Rebrickable non configurée" banner in front of users who had configured one. Any view caching that
+state in `@State` must also refresh it on `scenePhase == .active` (`HomeView`, `ScannerView`), or a
+value captured while the Keychain was unreadable never gets corrected.
+
 ## Rebrickable API — verify shapes before trusting them
 
 `rebrickable.com/api/v3/swagger/?format=openapi` **omits response and form-body schemas** —

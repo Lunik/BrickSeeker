@@ -5,7 +5,10 @@ import PhotosUI
 struct ScannerView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var viewModel = ScannerViewModel()
-    @State private var hasAPIKey = KeychainService.shared.hasAPIKey
+    // Same tri-state read and same foreground refresh as `HomeView`'s copy (#249) — a Keychain read
+    // that failed because the device was locked is not "no key configured".
+    @State private var apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showBatchSummary = false
     @State private var showBatchModeConfirmation = false
     /// Persists across app launches (issue #157) — the explanation alert only needs to show once,
@@ -42,7 +45,7 @@ struct ScannerView: View {
                         candidateThumbnail: viewModel.candidateThumbnail
                     )
 
-                    if !hasAPIKey {
+                    if apiKeyIsMissing {
                         missingAPIKeyBanner
                     }
 
@@ -125,7 +128,7 @@ struct ScannerView: View {
                 }
             }
             .sheet(isPresented: $showSettings, onDismiss: {
-                hasAPIKey = KeychainService.shared.hasAPIKey
+                apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
             }) {
                 SettingsView()
             }
@@ -153,6 +156,13 @@ struct ScannerView: View {
         .onAppear {
             viewModel.localRepository = LocalRepository(modelContext: modelContext)
             viewModel.onAppear()
+            apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
+        }
+        // See `HomeView`'s copy (#249b): the banner has to be able to clear itself once the device
+        // is unlocked, not stay up until the user opens Réglages.
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            apiKeyIsMissing = KeychainService.shared.apiKeyState.isKnownMissing
         }
         .onDisappear {
             viewModel.onDisappear()

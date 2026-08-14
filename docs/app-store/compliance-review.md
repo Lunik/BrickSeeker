@@ -30,7 +30,7 @@
 
 ## 3. Points déjà conformes (à préserver)
 
-- **Aucun secret hardcodé** : la clé API Rebrickable et les tokens sont saisis par l'utilisateur et stockés en Keychain avec `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (non synchronisé iCloud). Le mot de passe Rebrickable/Brickset n'est **jamais** persisté (échangé une fois contre un token/hash).
+- **Aucun secret hardcodé** : la clé API Rebrickable et les tokens sont saisis par l'utilisateur et stockés en Keychain avec `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` — non synchronisé iCloud, non inclus dans les sauvegardes, jamais exporté hors de l'appareil. (`AfterFirstUnlock` et non `WhenUnlocked` depuis #249 : la tâche de fond de #230 et l'intent Siri écran verrouillé lisent ces identifiants appareil verrouillé, où `WhenUnlocked` échouait silencieusement. Le volet `ThisDeviceOnly` — celui qui porte les garanties annoncées dans `PRIVACY.md`/`PrivacyDetailView` — est inchangé, et aucun nouveau flux de données hors appareil n'est introduit.) Le mot de passe Rebrickable/Brickset n'est **jamais** persisté (échangé une fois contre un token/hash).
 - **OCR 100 % on-device** (Vision) : aucune image ni frame caméra n'est envoyée à un service distant ; seul le *numéro de set* extrait part vers l'API Rebrickable.
 - **Localisation** strictement opt-in, désactivée par défaut, approximative (~100 m), one-shot par scan, supprimée quand un set rejoint la collection ou que l'historique est purgé.
 - **Aucun SDK tiers, aucun tracking/analytics** ; frameworks Apple uniquement.
