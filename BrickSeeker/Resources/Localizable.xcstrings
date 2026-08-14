@@ -242,6 +242,9 @@
     "Configurer le type (neuf/occasion) des listes" : {
 
     },
+    "Cote %@" : {
+
+    },
     "Créer une alerte est ce qui met ce set sous surveillance : lui seul sera réactualisé en tâche de fond." : {
 
     },
@@ -350,7 +353,7 @@
     "lego.com, amazon.fr et cdiscount.com : consultés pour afficher les prix du marché, sans identifiant transmis" : {
 
     },
-    "Les points grisés reposent sur une couverture de prix partielle : tous les sets n'avaient pas de prix connu ce mois-là." : {
+    "Les points grisés reposent sur une couverture de prix partielle : tous les sets n'avaient pas de prix connu à cette date." : {
 
     },
     "Les prix des sets sous alerte sont actualisés en tâche de fond, quand iOS l'autorise, puis au lancement de l'app. Seuls les prix BrickLink peuvent être récupérés en tâche de fond." : {
