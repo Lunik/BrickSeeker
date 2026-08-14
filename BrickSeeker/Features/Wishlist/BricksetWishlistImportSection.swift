@@ -46,7 +46,7 @@ struct BricksetWishlistImportSection: View {
             if importer.hasResumableImport {
                 Task { await runImport(setNums: []) }
             } else {
-                guard KeychainService.shared.hasBricksetUserHash else {
+                guard !KeychainService.shared.bricksetUserHashState.isKnownMissing else {
                     errorMessage = String(localized: "Liez d'abord votre compte Brickset ci-dessus.")
                     return
                 }

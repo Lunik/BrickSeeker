@@ -36,6 +36,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         BackgroundPriceRefresher.registerTask()
+        // One-shot, self-retrying re-stamp of the stored credentials' accessibility class (#249c) —
+        // existing installs would otherwise keep the old `WhenUnlocked…` items forever, and the
+        // background refresh above would keep finding them unreadable.
+        KeychainService.shared.migrateAccessibilityIfNeeded()
         return true
     }
 

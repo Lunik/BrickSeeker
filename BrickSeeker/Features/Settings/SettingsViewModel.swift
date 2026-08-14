@@ -54,7 +54,7 @@ final class SettingsViewModel {
         self.apiKey = KeychainService.shared.load(key: .apiKey) ?? ""
         self.isAccountLinked = KeychainService.shared.load(key: .userToken) != nil
         self.bricksetApiKey = KeychainService.shared.load(key: .bricksetApiKey) ?? ""
-        self.isBricksetAccountLinked = KeychainService.shared.hasBricksetUserHash
+        self.isBricksetAccountLinked = !KeychainService.shared.bricksetUserHashState.isKnownMissing
         self.bricklinkConsumerKey = KeychainService.shared.load(key: .bricklinkConsumerKey) ?? ""
         self.bricklinkConsumerSecret = KeychainService.shared.load(key: .bricklinkConsumerSecret) ?? ""
         self.bricklinkToken = KeychainService.shared.load(key: .bricklinkToken) ?? ""
@@ -168,7 +168,7 @@ final class SettingsViewModel {
     /// Delete-on-empty for every key, not just a conditional save: with `canSave` no longer
     /// requiring `apiKey` (#146), leaving a field blank and tapping "Enregistrer" must actually
     /// clear that credential from the Keychain — persisting an empty string instead would make
-    /// `hasAPIKey`/`isBrickLinkConfigured` wrongly report "configured" (empty-string API key
+    /// `apiKeyState`/`isBrickLinkConfigured` wrongly report "configured" (empty-string API key
     /// still sends an `Authorization: key ` header, dismissed banners would never come back).
     func save() {
         if apiKey.isEmpty {

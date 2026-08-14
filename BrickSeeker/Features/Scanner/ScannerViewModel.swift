@@ -424,8 +424,12 @@ final class ScannerViewModel {
         // get a chance. Treating "no API key" exactly like "no network" here is what lets manual
         // entry / photo import keep working against the offline catalogue before the user has
         // linked any account (#158's onboarding offers downloading it with no account needed).
-        let hasAPIKey = KeychainService.shared.hasAPIKey
-        guard NetworkMonitor.shared.isConnected, hasAPIKey else {
+        // `.isUsable` here, not `!isKnownMissing` (#249): this decides whether an *authenticated*
+        // call is worth attempting, and an unreadable Keychain can't authenticate one — so an
+        // undetermined read takes the offline branch below, same as a genuinely absent key. The
+        // error copy is what has to distinguish them, see `fallbackError`.
+        let apiKeyState = KeychainService.shared.apiKeyState
+        guard NetworkMonitor.shared.isConnected, apiKeyState.isUsable else {
             if !foundWasFromCache {
                 if let offlineSet = await OfflineCatalogStore.shared.lookup(setNum: setNum) {
                     foundWasOffline = true
@@ -438,9 +442,9 @@ final class ScannerViewModel {
                     recordScanEventIfNeeded(setNum: offlineSet.setNum, bypassBatch: bypassBatch, source: source)
                     if playsFeedbackSounds { ScanFeedback.playResolutionSucceeded() }
                 } else if !isBatchCapturing {
-                    let fallbackError: String = hasAPIKey
-                        ? (APIError.networkUnavailable.errorDescription ?? UserMessage.unknownError)
-                        : UserMessage.missingAPIKey
+                    let fallbackError: String = apiKeyState.isKnownMissing
+                        ? UserMessage.missingAPIKey
+                        : (APIError.networkUnavailable.errorDescription ?? UserMessage.unknownError)
                     state = .error(fallbackError)
                     clearIdentificationLock(for: setNum)
                     if playsFeedbackSounds { ScanFeedback.playResolutionFailed() }

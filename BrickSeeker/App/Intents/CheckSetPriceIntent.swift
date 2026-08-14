@@ -18,7 +18,11 @@ struct CheckSetPriceIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard KeychainService.shared.hasAPIKey else {
+        // `.isKnownMissing`, not "no key" (#249): Siri runs this from the lock screen, which is
+        // where a Keychain read can fail for reasons that have nothing to do with the user's setup.
+        // Telling them to go configure a key they already configured is the worst possible answer,
+        // so an undetermined read falls through and lets the actual API call decide.
+        guard !KeychainService.shared.apiKeyState.isKnownMissing else {
             return .result(
                 dialog: "Aucune clé API Rebrickable configurée. Ouvre BrickSeeker et renseigne-la dans Réglages."
             )

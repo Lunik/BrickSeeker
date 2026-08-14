@@ -36,8 +36,11 @@ final class HomeViewModel {
         ownedSetsCount = localRepository.ownedSetsCount()
         wishlistSetsCount = localRepository.wishlistSetsCount()
         lastSyncedAt = localRepository.lastFullSyncAt()
-        isAccountLinked = KeychainService.shared.hasUserToken
-        isBricksetAccountLinked = KeychainService.shared.hasBricksetUserHash
+        // "Not known to be missing" rather than "present" (#249): these drive the "Compte non lié —
+        // ouvrez Réglages" copy, which is the same accusatory fallback as the API-key banner and
+        // must never be triggered by a Keychain that was merely unreadable at the time.
+        isAccountLinked = !KeychainService.shared.userTokenState.isKnownMissing
+        isBricksetAccountLinked = !KeychainService.shared.bricksetUserHashState.isKnownMissing
     }
 
     /// Counts distinct owned minifigs (issue #170's Home tile) — a minifig is "owned" if any set
@@ -100,7 +103,9 @@ final class HomeViewModel {
         // return from Settings) instead of its own wiring. Best-effort and silent on failure —
         // wishlist badges just keep showing their last-known state, same as a failed collection
         // sync leaving the cache as-is.
-        if KeychainService.shared.hasBricksetUserHash {
+        // `.isUsable`: this one gates an actual authenticated Brickset call, which can't be signed
+        // without the hash — unlike the two flags above, an undetermined read is not a go-ahead.
+        if KeychainService.shared.bricksetUserHashState.isUsable {
             if let wanted = try? await bricksetRepository.fetchWishlistSetNumbers() {
                 await WishlistSync.apply(wantedSetNums: wanted, localRepository: localRepository, rebrickableRepository: repository)
             }
