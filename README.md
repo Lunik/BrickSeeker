@@ -1,5 +1,19 @@
 # BrickSeeker
 
+> ⚠️ **This repository is archived** in favor of
+> [**Brickseeker-Home**](https://github.com/Lunik/Brickseeker-Home), a
+> self-hosted Progressive Web App (PWA).
+>
+> Maintaining a native iOS app without an Apple Developer Program license is
+> a lot of pain for a personal hobby project — no TestFlight, no App Store
+> distribution, constant code-signing friction, and a yearly fee just to keep
+> the thing installable. A self-hosted PWA sidesteps all of that: no Apple
+> account required, installable on any device, and entirely under my own
+> control.
+>
+> The SwiftUI codebase below is kept for reference only and is no longer
+> maintained.
+
 A SwiftUI iOS app to scan LEGO® sets, manage your Rebrickable collection and
 Brickset gift list, and look up what a set is worth across lego.com,
 BrickLink, Amazon and Cdiscount — with offline scanning, collection
